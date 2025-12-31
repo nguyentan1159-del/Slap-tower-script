@@ -1,0 +1,315 @@
+--== File: SLAP_HARVESTER.lua ==--
+-- Complete Slap System with Item Detection & Toggle Controls (100 lines)
+
+local P,U,R,T,HS=game:GetService"Players",game:GetService"UserInputService",game:GetService"RunService",game:GetService"TweenService",game:GetService"HttpService"
+local LP,WS=game.Players.LocalPlayer,workspace
+
+-- 1. CORE SYSTEM WITH ADVANCED TOGGLE MANAGEMENT
+local M={
+    F={}, -- Functions
+    C={
+        speed=50, jump=100,
+        visible=true, minimized=false,
+        slapCount=0, maxDistance=500
+    },
+    Toggles={
+        autoslap=false, noclip=false, esp=false,
+        fly=false, aim=false, autocollect=false,
+        slapESP=false, showcounter=true
+    },
+    Items={}, -- Detected slap items
+    Connections={} -- Event connections
+}
+
+-- 2. MINIMAL GUI WITH TOGGLE PANEL
+M.G=Instance.new("ScreenGui",game.CoreGui)M.G.Name="SLAP_HARVESTER"
+
+-- Main Frame
+M.M=Instance.new("Frame",M.G)
+M.M.Size=UDim2.new(0,250,0,40) -- Start minimized
+M.M.Position=UDim2.new(0.5,-125,0,10)
+M.M.BackgroundColor3=Color3.fromRGB(20,25,35)
+M.M.Active=true
+M.M.Draggable=true
+
+-- Title with Counter
+M.Title=Instance.new("Frame",M.Title)
+M.Title.Size=UDim2.new(1,0,0,35)
+M.Title.BackgroundColor3=Color3.fromRGB(45,100,180)
+
+M.TitleText=Instance.new("TextLabel",M.Title)
+M.TitleText.Size=UDim2.new(1,0,1,0)
+M.TitleText.Text="👊 SLAP: 0"
+M.TitleText.TextColor3=Color3.new(1,1,1)
+M.TitleText.Font=Enum.Font.GothamBold
+M.TitleText.TextSize=14
+
+M.ToggleBtn=Instance.new("TextButton",M.Title)
+M.ToggleBtn.Size=UDim2.new(0,35,0,35)
+M.ToggleBtn.Position=UDim2.new(1,-40,0,0)
+M.ToggleBtn.Text="▼"
+M.ToggleBtn.BackgroundColor3=Color3.fromRGB(60,130,220)
+M.ToggleBtn.MouseButton1Click:Connect(function()M:ToggleMenu()end)
+
+-- Content Area
+M.Content=Instance.new("ScrollingFrame",M.M)
+M.Content.Size=UDim2.new(1,0,1,-35)
+M.Content.Position=UDim2.new(0,0,0,35)
+M.Content.BackgroundTransparency=1
+M.Content.ScrollBarThickness=4
+M.Content.Visible=false
+
+-- 3. SLAP ITEM DETECTION SYSTEM
+function M:ScanForSlapItems()
+    self.Items={}
+    for _,obj in pairs(WS:GetDescendants())do
+        if obj:IsA"BasePart"then
+            local name=obj.Name:lower()
+            if name:find("slap") or name:find("power") or name:find("orb") or name:find("coin") then
+                if not obj:FindFirstChild"SlapMarker"then
+                    table.insert(self.Items,{
+                        Part=obj,
+                        Position=obj.Position,
+                        Collected=false
+                    })
+                end
+            end
+        end
+    end
+    return #self.Items
+end
+
+-- 4. SLAP ITEM ESP VISUALIZATION
+function M:ToggleSlapESP()
+    self.Toggles.slapESP=not self.Toggles.slapESP
+    
+    for _,item in pairs(self.Items)do
+        if item.Part and item.Part.Parent then
+            local marker=item.Part:FindFirstChild"SlapMarker"
+            
+            if self.Toggles.slapESP and not marker then
+                -- Create ESP marker
+                marker=Instance.new"BillboardGui"
+                marker.Name="SlapMarker"
+                marker.Size=UDim2.new(0,100,0,100)
+                marker.AlwaysOnTop=true
+                marker.Adornee=item.Part
+                marker.Parent=item.Part
+                
+                local label=Instance.new"TextLabel"
+                label.Size=UDim2.new(1,0,1,0)
+                label.Text="✨ SLAP"
+                label.TextColor3=Color3.fromRGB(255,215,0)
+                label.BackgroundTransparency=1
+                label.Font=Enum.Font.GothamBold
+                label.TextSize=14
+                label.Parent=marker
+                
+                local glow=Instance.new"Frame"
+                glow.Size=UDim2.new(1,0,1,0)
+                glow.BackgroundColor3=Color3.fromRGB(255,215,0)
+                glow.BackgroundTransparency=0.7
+                glow.Parent=marker
+                
+            elseif marker and not self.Toggles.slapESP then
+                marker:Destroy()
+            end
+        end
+    end
+end
+
+-- 5. AUTO-COLLECT SLAP ITEMS
+function M:CollectNearestSlap()
+    local char=LP.Character
+    if not char then return end
+    
+    local root=char:FindFirstChild"HumanoidRootPart"
+    if not root then return end
+    
+    local nearestDist,nearestItem=M.C.maxDistance,nil
+    
+    for _,item in pairs(self.Items)do
+        if not item.Collected and item.Part and item.Part.Parent then
+            local dist=(root.Position-item.Part.Position).Magnitude
+            if dist<nearestDist then
+                nearestDist,nearestItem=dist,item
+            end
+        end
+    end
+    
+    if nearestItem then
+        -- Simulate collection
+        root.CFrame=CFrame.new(nearestItem.Position)
+        task.wait(0.1)
+        nearestItem.Collected=true
+        M.C.slapCount=M.C.slapCount+1
+        M.TitleText.Text="👊 SLAP: "..M.C.slapCount
+        
+        -- Destroy ESP marker if exists
+        local marker=nearestItem.Part:FindFirstChild"SlapMarker"
+        if marker then marker:Destroy()end
+        
+        return true
+    end
+    return false
+end
+
+-- 6. CONTINUOUS AUTO-COLLECT
+function M:AutoCollectLoop()
+    while self.Toggles.autocollect and task.wait(0.3)do
+        self:ScanForSlapItems()
+        self:CollectNearestSlap()
+    end
+end
+
+-- 7. TOGGLE SYSTEM WITH VISUAL FEEDBACK
+function M:CreateToggle(name,desc,yPos)
+    local container=Instance.new("Frame",M.Content)
+    container.Size=UDim2.new(1,0,0,25)
+    container.Position=UDim2.new(0,0,0,yPos)
+    container.BackgroundTransparency=1
+    
+    local label=Instance.new("TextLabel",container)
+    label.Size=UDim2.new(0.7,0,1,0)
+    label.Text=" "..desc
+    label.TextColor3=Color3.new(0.8,0.8,0.8)
+    label.TextXAlignment=Enum.TextXAlignment.Left
+    label.BackgroundTransparency=1
+    
+    local toggle=Instance.new("TextButton",container)
+    toggle.Size=UDim2.new(0,50,0,20)
+    toggle.Position=UDim2.new(1,-55,0.5,-10)
+    toggle.Text="OFF"
+    toggle.BackgroundColor3=Color3.fromRGB(80,30,30)
+    
+    toggle.MouseButton1Click:Connect(function()
+        M.Toggles[name]=not M.Toggles[name]
+        if M.Toggles[name] then
+            toggle.Text="ON"
+            toggle.BackgroundColor3=Color3.fromRGB(30,80,30)
+        else
+            toggle.Text="OFF"
+            toggle.BackgroundColor3=Color3.fromRGB(80,30,30)
+        end
+        
+        -- Execute function based on toggle
+        if name=="autocollect"then
+            if M.Toggles[name]then
+                spawn(function()M:AutoCollectLoop()end)
+            end
+        elseif name=="slapESP"then
+            M:ToggleSlapESP()
+        elseif name=="noclip"then
+            if M.Toggles[name]then
+                M.Connections.noclip=R.Stepped:Connect(function()
+                    if LP.Character then
+                        for _,p in pairs(LP.Character:GetDescendants())do
+                            if p:IsA"BasePart"then p.CanCollide=false end
+                        end
+                    end
+                end)
+            elseif M.Connections.noclip then
+                M.Connections.noclip:Disconnect()
+            end
+        end
+    end)
+    
+    return container
+end
+
+-- 8. MENU TOGGLE FUNCTION
+function M:ToggleMenu()
+    self.C.minimized=not self.C.minimized
+    
+    if self.C.minimized then
+        T:Create(self.M,TweenInfo.new(0.2),{Size=UDim2.new(0,250,0,40)}):Play()
+        self.ToggleBtn.Text="▲"
+        task.wait(0.15)
+        self.Content.Visible=false
+    else
+        self.Content.Visible=true
+        T:Create(self.M,TweenInfo.new(0.2),{Size=UDim2.new(0,250,0,300)}):Play()
+        self.ToggleBtn.Text="▼"
+    end
+end
+
+-- 9. CREATE TOGGLE CONTROLS
+local toggleConfig={
+    {"autoslap","Auto Slap Players",0},
+    {"autocollect","Auto Collect Slap",25},
+    {"slapESP","Show Slap Items",50},
+    {"noclip","NoClip Mode",75},
+    {"esp","Player ESP",100},
+    {"fly","Fly Mode",125},
+    {"aim","Aim Assist",150},
+    {"showcounter","Show Counter",175}
+}
+
+for i,config in pairs(toggleConfig)do
+    M:CreateToggle(config[1],config[2],config[3])
+end
+
+-- 10. ACTION BUTTONS
+function M:CreateActionButton(text,func,y)
+    local btn=Instance.new("TextButton",M.Content)
+    btn.Size=UDim2.new(0.9,0,0,30)
+    btn.Position=UDim2.new(0.05,0,0,y)
+    btn.Text=text
+    btn.BackgroundColor3=Color3.fromRGB(50,50,70)
+    btn.TextColor3=Color3.new(1,1,1)
+    btn.MouseButton1Click:Connect(func)
+    return btn
+end
+
+M:CreateActionButton("🔍 Scan Slap Items",function()
+    local count=M:ScanForSlapItems()
+    game:GetService"StarterGui":SetCore("SendNotification",{
+        Title="Slap Scan",
+        Text="Found "..count.." slap items!",
+        Duration=3
+    })
+end,200)
+
+M:CreateActionButton("✨ Collect Nearest",function()
+    if M:CollectNearestSlap()then
+        game:GetService"StarterGui":SetCore("SendNotification",{
+            Title="Collection",
+            Text="Collected slap! Total: "..M.C.slapCount,
+            Duration=2
+        })
+    end
+end,235)
+
+M:CreateActionButton("🚀 Speed+",function()
+    local h=LP.Character:FindFirstChild"Humanoid"
+    if h then h.WalkSpeed=50 end
+end,270)
+
+-- 11. UPDATE CONTENT SIZE
+M.Content.CanvasSize=UDim2.new(0,0,0,310)
+
+-- 12. KEYBIND SYSTEM
+U.InputBegan:Connect(function(input)
+    if input.KeyCode==Enum.KeyCode.RightShift then
+        M.M.Visible=not M.M.Visible
+    elseif input.KeyCode==Enum.KeyCode.F1 then
+        M:ToggleMenu()
+    elseif input.KeyCode==Enum.KeyCode.F2 then
+        M:ScanForSlapItems()
+        M:CollectNearestSlap()
+    elseif input.KeyCode==Enum.KeyCode.F3 then
+        M.Toggles.autocollect=not M.Toggles.autocollect
+        if M.Toggles.autocollect then
+            spawn(function()M:AutoCollectLoop()end)
+        end
+    end
+end)
+
+-- 13. INITIAL SCAN
+task.spawn(function()
+    task.wait(2)
+    M:ScanForSlapItems()
+    print("🎯 Slap Harvester Loaded | Found "..#M.Items.." items")
+end)
+
+return M
